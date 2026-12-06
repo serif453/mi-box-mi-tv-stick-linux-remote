@@ -13,8 +13,8 @@ You can then finish the setup, connect it to Wi-Fi, and switch to a normal phone
 > Not affiliated with Xiaomi or Google. "Mi Box", "Mi TV Stick" and "Xiaomi" are used only to describe the
 > devices this tool works with.
 >
-> The window is currently in **Turkish** (an English UI is planned). It is simple: the big purple button is
-> **Bağlan** = *Connect*; the arrows, OK and *Geri* (= Back) work like a remote, and so do your keyboard's arrow keys.
+> The window follows your system language: **English**, or Turkish on a Turkish system. To force one:
+> `BTK_LANG=en bt-kumanda` (or `tr`).
 
 ## Install (one line)
 
@@ -25,7 +25,7 @@ wget -qO- https://raw.githubusercontent.com/serif453/mi-box-mi-tv-stick-linux-re
 ```
 
 The [installer](kur.sh) downloads the program to `~/.local/share/tvkumanda/`, installs missing packages (it asks
-first, uses `sudo`), adds **BT Kumanda** to your application menu and a `bt-kumanda` command, and starts it.
+first, uses `sudo`), adds **Mi Box Remote** to your application menu and a `bt-kumanda` command, and starts it.
 To read the script before running it: `wget https://raw.githubusercontent.com/serif453/mi-box-mi-tv-stick-linux-remote/main/kur.sh`, then `bash kur.sh`.
 
 Uninstall:
@@ -43,15 +43,15 @@ Or run it without installing: download [`bt-kumanda.py`](bt-kumanda.py) and `pyt
 2. Boot the PC from the USB stick (boot menu: F12 / F10 / Esc at power-on) and choose **Try Ubuntu**. Your
    installed system is not touched.
 3. Open a terminal (Ctrl+Alt+T) and paste the install line above.
-4. Click **Bağlan** (Connect). On a live USB there is no password; if asked, leave it empty and press Enter.
+4. Click **Connect**. On a live USB there is no password; if asked, leave it empty and press Enter.
 
 ## Use
 
 1. Put the TV box on its remote pairing screen:
    - **New / factory-reset box:** the setup wizard starts with it (the "press Home + Back" animation).
    - **Already set-up box:** Settings → Remotes & Accessories → Add accessory.
-2. In the window click **Bağlan** (Connect) and enter your own password (needed to configure Bluetooth).
-3. Within a few seconds the box pairs and the status turns green: **"Bağlı — tuşlar gidiyor"** (connected).
+2. In the window click **Connect** and enter your own password (needed to configure Bluetooth).
+3. Within a few seconds the box pairs and the status turns green: **"Connected — keys work"**.
 4. Use the on-screen buttons or your keyboard:
 
 | Keyboard | Remote key |
@@ -67,17 +67,17 @@ Or run it without installing: download [`bt-kumanda.py`](bt-kumanda.py) and `pyt
 
 - Typing text is not possible (the original remote has no keyboard). Enter the Wi-Fi password with the on-screen
   keyboard of the TV.
-- The paired box is remembered; next time it reconnects by itself after **Bağlan**. To pair another box:
-  *Ayarlar ve kayıt* (Settings) → **Başka cihaz eşleştir** (Pair another device).
+- The paired box is remembered; next time it reconnects by itself after **Connect**. To pair another box:
+  *Settings and log* → **Pair another device**.
 - After the PC wakes from sleep the window reconnects by itself (asks for the password again).
 - While running, Bluetooth is in **LE-only** mode (headphones and speakers do not work). When closing, the window
-  offers to restore normal Bluetooth (*Normale döndür*).
+  offers to restore normal Bluetooth (also *Settings and log* → **Restore normal Bluetooth**).
 
 ### Troubleshooting
 
-- **Status stays "Bağlanıyor…" or the box keeps showing the pairing animation:** click **Bağlan** again (it opens a
+- **Status stays "Connecting…" or the box keeps showing the pairing animation:** click **Connect** again (it opens a
   fresh 3-minute pairing advertisement). If an Android settings screen is open on the box, press Back there.
-- **"Eksik paket" (missing package):** the program prints the exact install command for your distribution.
+- **"Missing packages":** the program prints the exact install command for your distribution.
 - Log file for bug reports: `~/.cache/bt_kumanda.log`.
 
 ## Requirements
@@ -91,7 +91,7 @@ Or run it without installing: download [`bt-kumanda.py`](bt-kumanda.py) and `pyt
 
 | TV box | PC | Bluetooth chip | System | Result | Date |
 |---|---|---|---|---|---|
-| Xiaomi Mi TV Stick (MiTVStick) | Lenovo ThinkPad E14 Gen 3 | Realtek RTL8822CE (BT 5.1, USB 0bda:c123) | CachyOS, KDE Plasma 6.8, kernel 7.3, BlueZ 5.88 | ✓ Factory-reset stick paired from the setup wizard on the **first try** (10 s after *Bağlan*); whole setup done with this tool. Survives PC reboot / sleep. | 2026-12-06 |
+| Xiaomi Mi TV Stick (MiTVStick) | Lenovo ThinkPad E14 Gen 3 | Realtek RTL8822CE (BT 5.1, USB 0bda:c123) | CachyOS, KDE Plasma 6.8, kernel 7.3, BlueZ 5.88 | ✓ Factory-reset stick paired from the setup wizard on the **first try** (10 s after *Connect*); whole setup done with this tool. Survives PC reboot / sleep. | 2026-12-06 |
 
 ## Report your result
 
@@ -110,7 +110,7 @@ Results are added to the table above.
 
 One Python file with three modes (the window starts the other two):
 
-- **Window** (`python3 bt-kumanda.py`, GTK 3).
+- **Window** (`python3 bt-kumanda.py`, GTK 3, English / Turkish).
 - **Server** (`bt-kumanda.py sunucu`, no root): a small **GATT/ATT server of its own** for BLE HID-over-GATT. It
   serves a built-in remote profile (battery, device information, one HID consumer-control input report: 3 × 16-bit
   usages, Report ID 1) and sends key presses as notifications (e.g. `0x43` = Menu Down, `0x41` = Menu Pick,
@@ -141,7 +141,7 @@ Things that turned out to matter (details in the
    tries. With it off, pairing worked on the first try every time. It is restored when you return Bluetooth to normal.
 
 **What it changes on your system:** one line in `/etc/bluetooth/main.conf` (`JustWorksRepairing = confirm`);
-while running: LE-only mode and adapter USB autosuspend off (both restored by *Normale döndür*); files under
+while running: LE-only mode and adapter USB autosuspend off (both restored by *Restore normal Bluetooth*); files under
 `~/.local/share/tvkumanda`, `~/.config/tvkumanda`, `~/.cache/bt_kumanda.log`, a menu entry and `~/.local/bin/bt-kumanda`.
 
 ## License

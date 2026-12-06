@@ -37,6 +37,23 @@ from pathlib import Path
 
 BU_DOSYA = os.path.abspath(__file__)
 
+
+def _dil_bul():
+    """Arayüz dili: BTK_LANG (tr/en) ya da sistem dili; Türkçe değilse İngilizce."""
+    for ad in ('BTK_LANG', 'LC_ALL', 'LC_MESSAGES', 'LANG', 'LANGUAGE'):
+        deger = os.environ.get(ad, '')
+        if deger:
+            return 'tr' if deger.lower().startswith('tr') else 'en'
+    return 'en'
+
+
+DIL = _dil_bul()
+
+
+def t(tr, en):
+    """Türkçe / İngilizce metin (DIL'e göre)."""
+    return tr if DIL == 'tr' else en
+
 # Eksik paket olsa da dosya açılabilsin (pencere kurulum komutunu yazar): bu modüller isteğe bağlı yüklenir.
 try:
     import gi
@@ -224,7 +241,7 @@ def tablo_kur(profil):
                     rapor1 = deger
         s.bitis = len(t)
     if rapor1 is None:
-        raise SystemExit('HATA profilde tüketici giriş raporu (Report ID 1) yok')
+        raise SystemExit('HATA ' + t('profilde tüketici giriş raporu (Report ID 1) yok', 'profile has no consumer input report (Report ID 1)'))
     return t, rapor1
 
 
@@ -240,7 +257,8 @@ class Baglanti:
 
     def sessiz_mi(self):
         if not self.hazir and self.s.baglanti is self:
-            yaz('SESSIZ 6 sn konuşmadı, bağlantı koparılıyor (Stick yeniden dener)')
+            yaz('SESSIZ ' + t('6 sn konuşmadı, bağlantı koparılıyor (Stick yeniden dener)',
+                               'silent for 6 s, dropping the link (the box will retry)'))
             self.s.koptu(self)
             # Soketi kapatmak yetmiyor: Stick'in bekleyen (kaybolan) eşleşme isteği bağlantıyı 30 sn açık tutuyor.
             # bluetoothd'den bağlantıyı gerçekten kopartmasını istiyoruz; Stick hemen yeniden dener.
@@ -259,7 +277,7 @@ class Baglanti:
             self.sock.send(veri[:self.mtu])
             return True
         except OSError as e:
-            yaz('HATA gönderim', e)
+            yaz('HATA ' + t('gönderim', 'send'), e)
             return False
 
     def hata(self, istek, kol, kod):
@@ -277,7 +295,7 @@ class Baglanti:
         try:
             self.isle(pdu)
         except (struct.error, IndexError) as e:
-            yaz('HATA bozuk istek', pdu.hex(), e)
+            yaz('HATA ' + t('bozuk istek', 'malformed request'), pdu.hex(), e)
             self.hata(pdu[0], 0, E_NOT_SUPPORTED)
         return True
 
@@ -398,18 +416,18 @@ class Ajan(_DBusNesne):
             yaz('YENI_HEDEF', adres)
             return
         if adres != self.s.hedef:
-            yaz('HATA başka cihaz eşleşmek istedi, reddedildi', adres)
+            yaz('HATA ' + t('başka cihaz eşleşmek istedi, reddedildi', 'another device tried to pair, rejected'), adres)
             raise dbus.exceptions.DBusException('Yalnızca Stick', name='org.bluez.Error.Rejected')
 
     @_metot('org.bluez.Agent1', in_signature='o')
     def RequestAuthorization(self, cihaz):
         self.kontrol(cihaz)
-        yaz('ESLESME onaylandı')
+        yaz('ESLESME_OK ' + t('eşleşme onaylandı', 'pairing accepted'))
 
     @_metot('org.bluez.Agent1', in_signature='ou')
     def RequestConfirmation(self, cihaz, _kod):
         self.kontrol(cihaz)
-        yaz('ESLESME onaylandı')
+        yaz('ESLESME_OK ' + t('eşleşme onaylandı', 'pairing accepted'))
 
     @_metot('org.bluez.Agent1', in_signature='os')
     def AuthorizeService(self, cihaz, _uuid):
@@ -417,7 +435,7 @@ class Ajan(_DBusNesne):
 
     @_metot('org.bluez.Agent1')
     def Cancel(self):
-        yaz('ESLESME iptal')
+        yaz('ESLESME_IPTAL ' + t('eşleşme iptal', 'pairing cancelled'))
 
     @_metot('org.bluez.Agent1')
     def Release(self):
@@ -439,7 +457,7 @@ class Yayin(_DBusNesne):
 
     @_metot(IFACE)
     def Release(self):
-        yaz('YAYIN bitti')
+        yaz('YAYIN', t('bitti', 'ended'))
 
 
 class Sunucu:
@@ -447,7 +465,7 @@ class Sunucu:
         import json
         self.hedef = hedef.upper() if hedef else None   # None: eşleşme modu
         profil = json.loads(Path(profil_yolu).read_text()) if profil_yolu else gomulu_profil(xiaomi_kimlik)
-        self.profil_adi = Path(profil_yolu).name if profil_yolu else 'gömülü'
+        self.profil_adi = Path(profil_yolu).name if profil_yolu else t('gömülü', 'built-in')
         self.tablo, self.rapor1 = tablo_kur(profil)
         self.baglanti = None
         self.dinle = None
@@ -466,7 +484,8 @@ class Sunucu:
             except (dbus.exceptions.DBusException, StopIteration):
                 time.sleep(0.5)
         else:
-            raise SystemExit('HATA Bluetooth adaptörü bulunamadı (bluetoothd çalışıyor mu?)')
+            raise SystemExit('HATA ' + t('Bluetooth adaptörü bulunamadı (bluetoothd çalışıyor mu?)',
+                                          'Bluetooth adapter not found (is bluetoothd running?)'))
         adres = str(nesneler[adaptor_yol]['org.bluez.Adapter1']['Address'])
         self.bus, self.adaptor_yol = bus, adaptor_yol
 
@@ -487,14 +506,15 @@ class Sunucu:
         self.yayin = Yayin(bus, '/tvkumanda/yayin')
         yy = dbus.Interface(bus.get_object('org.bluez', adaptor_yol), 'org.bluez.LEAdvertisingManager1')
         yy.RegisterAdvertisement('/tvkumanda/yayin', {},
-                                 reply_handler=lambda: yaz('YAYIN açık'),
-                                 error_handler=lambda e: yaz('HATA yayın', e))
+                                 reply_handler=lambda: yaz('YAYIN', t('açık', 'on')),
+                                 error_handler=lambda e: yaz('HATA ' + t('yayın', 'advertisement'), e))
 
         GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP, self.komut_oku)
-        yaz('HAZIR adaptör %s, profil %s, tablo 0x0001-0x%04x, tuş raporu 0x%04x'
+        yaz('HAZIR ' + t('adaptör %s, profil %s, tablo 0x0001-0x%04x, tuş raporu 0x%04x',
+                         'adapter %s, profile %s, table 0x0001-0x%04x, key report 0x%04x')
             % (adres, self.profil_adi, len(self.tablo), self.rapor1.kol))
         if self.hedef is None:
-            yaz('ESLESME_MODU ilk eşleşen cihaz kabul edilecek')
+            yaz('ESLESME_MODU ' + t('ilk eşleşen cihaz kabul edilecek', 'the first device that pairs will be accepted'))
         # bluetoothd yeniden başlarsa (ör. uykudan uyanınca) ATT kanalı, yayın ve ajan ona geçer/kaybolur.
         # Kendimizi yamamak yerine çıkıyoruz; pencere Bağlan'ı (ayar + yayın + yeni sunucu) yeniden çalıştırır.
         bus.add_signal_receiver(self.bluez_degisti, signal_name='NameOwnerChanged',
@@ -526,7 +546,7 @@ class Sunucu:
 
     def bluez_degisti(self, _ad, eski, yeni):
         if eski and not yeni:
-            yaz('BLUEZ_YENIDEN bluetoothd kapandı (uyku ya da yeniden başlatma)')
+            yaz('BLUEZ_YENIDEN ' + t('bluetoothd kapandı (uyku ya da yeniden başlatma)', 'bluetoothd stopped (sleep or restart)'))
             self.cikis_kodu = 3
             self.dongu.quit()
 
@@ -534,7 +554,7 @@ class Sunucu:
         sock, (adres, *_) = self.dinle.accept()
         adres = adres.upper()
         if self.hedef is not None and adres != self.hedef:
-            yaz('HATA beklenmeyen cihaz bağlandı', adres)
+            yaz('HATA ' + t('beklenmeyen cihaz bağlandı', 'unexpected device connected'), adres)
             sock.close()
             return True
         # Şifreleme iste: Stick (Android) bağlanınca şifrelemeyi kendisi başlatmıyor, çevre birimden "güvenlik
@@ -543,7 +563,7 @@ class Sunucu:
         try:
             sock.setsockopt(SOL_BLUETOOTH, BT_SECURITY, struct.pack('BB', BT_SECURITY_MEDIUM, 0))
         except OSError as e:
-            yaz('HATA şifreleme isteği', e)
+            yaz('HATA ' + t('şifreleme isteği', 'encryption request'), e)
         if self.baglanti:
             self.baglanti.kapat()
         self.baglanti = Baglanti(self, sock, adres)
@@ -616,10 +636,13 @@ AYAR_ADLARI = ['powered', 'connectable', 'fast-connectable', 'discoverable', 'bo
                'static-addr', 'phy-configuration', 'wide-band-speech']
 POWERED, BREDR, STATIC = 1 << 0, 1 << 7, 1 << 15
 
-DURUMLAR = {0x01: 'bilinmeyen komut', 0x03: 'başarısız', 0x05: 'kimlik doğrulama başarısız',
-            0x0A: 'meşgul', 0x0B: 'reddedildi', 0x0C: 'desteklenmiyor', 0x0D: 'geçersiz değer',
-            0x0F: 'çip kapalı', 0x11: 'çip bulunamadı (uykudan sonra yeniden tanınıyor olabilir)',
-            0x14: 'izin yok (yönetici yetkisi gerekir)'}
+DURUMLAR = {0x01: ('bilinmeyen komut', 'unknown command'), 0x03: ('başarısız', 'failed'),
+            0x05: ('kimlik doğrulama başarısız', 'authentication failed'), 0x0A: ('meşgul', 'busy'),
+            0x0B: ('reddedildi', 'rejected'), 0x0C: ('desteklenmiyor', 'not supported'),
+            0x0D: ('geçersiz değer', 'invalid parameters'), 0x0F: ('çip kapalı', 'adapter powered off'),
+            0x11: ('çip bulunamadı (uykudan sonra yeniden tanınıyor olabilir)',
+                   'adapter not found (may be re-initialising after sleep)'),
+            0x14: ('izin yok (yönetici yetkisi gerekir)', 'permission denied (needs root)')}
 
 
 class MgmtHatasi(Exception):
@@ -644,16 +667,16 @@ class Mgmt:
             if kod != op:
                 continue
             if durum:
-                raise MgmtHatasi(DURUMLAR.get(durum, 'hata 0x%02x' % durum))
+                raise MgmtHatasi(t(*DURUMLAR[durum]) if durum in DURUMLAR else t('hata 0x%02x', 'error 0x%02x') % durum)
             return pdu[9:6 + uz]
-        raise MgmtHatasi('cevap gelmedi')
+        raise MgmtHatasi(t('cevap gelmedi', 'no reply'))
 
     def cip(self):
         """Birincil çipin numarası (hci0, hci1…; uykudan sonra değişebilir)."""
         veri = self.komut(READ_INDEX_LIST)
         sayi, = struct.unpack_from('<H', veri)
         if not sayi:
-            raise MgmtHatasi('Bluetooth çipi bulunamadı')
+            raise MgmtHatasi(t('Bluetooth çipi bulunamadı', 'no Bluetooth adapter found'))
         return struct.unpack_from('<H', veri, 2)[0]
 
     def ayarlar(self, indeks):
@@ -674,7 +697,7 @@ def yeniden_eslesmeye_izin():
     metin = MAIN_CONF.read_text()
     if re.search(r'^JustWorksRepairing *= *confirm\s*$', metin, re.M):
         return False
-    yaz("ADIM: Yeniden eşleşmeye izin veriliyor (JustWorksRepairing = confirm)")
+    yaz('ADIM: ' + t('Yeniden eşleşmeye izin veriliyor', 'Allowing re-pairing') + ' (JustWorksRepairing = confirm)')
     yeni, n = re.subn(r'^#? *JustWorksRepairing *=.*$', 'JustWorksRepairing = confirm', metin, count=1, flags=re.M)
     if not n:
         yeni = re.sub(r'^\[General\]\s*$', '[General]\nJustWorksRepairing = confirm', metin, count=1, flags=re.M)
@@ -726,14 +749,17 @@ def h_baglan(hazir, eslesme=True):
         if onceki and onceki != 'on':
             USB_GUC_YEDEK.write_text(onceki)
             usb_guc(i, 'on')
-            yaz(f'ADIM: Bluetooth çipinin USB güç tasarrufu kapatıldı (önceki: {onceki})')
+            yaz('ADIM: ' + t(f'Bluetooth çipinin USB güç tasarrufu kapatıldı (önceki: {onceki})',
+                                  f'USB power saving of the Bluetooth adapter turned off (was: {onceki})'))
     except OSError as e:
-        yaz(f'UYARI: USB güç tasarrufu kapatılamadı: {e}')
+        yaz('UYARI: ' + t('USB güç tasarrufu kapatılamadı', 'could not turn off USB power saving') + f': {e}')
     bitler = m.ayarlar(i)
     if bitler & BREDR or bitler & STATIC or not bitler & POWERED:
-        yaz("ADIM: Bluetooth yalnızca BLE'ye alınıyor")
-        for ad, op, veri in (('güç kapat', SET_POWERED, b'\x00'), ('klasik Bluetooth kapat', SET_BREDR, b'\x00'),
-                             ('ikinci adresi sıfırla', SET_STATIC_ADDR, bytes(6)), ('güç aç', SET_POWERED, b'\x01')):
+        yaz('ADIM: ' + t("Bluetooth yalnızca BLE'ye alınıyor", 'Switching Bluetooth to LE-only'))
+        for ad, op, veri in ((t('güç kapat', 'power off'), SET_POWERED, b'\x00'),
+                             (t('klasik Bluetooth kapat', 'classic Bluetooth off'), SET_BREDR, b'\x00'),
+                             (t('ikinci adresi sıfırla', 'clear static address'), SET_STATIC_ADDR, bytes(6)),
+                             (t('güç aç', 'power on'), SET_POWERED, b'\x01')):
             try:
                 m.komut(op, i, veri)
             except MgmtHatasi as e:
@@ -747,7 +773,7 @@ def h_baglan(hazir, eslesme=True):
             break
         time.sleep(0.5)
     else:
-        yaz('HATA: sunucu hazır olmadı')
+        yaz('HATA: ' + t('sunucu hazır olmadı', 'server did not start'))
         return 1
     try:
         m.komut(REMOVE_ADV, i, b'\x01')
@@ -757,7 +783,7 @@ def h_baglan(hazir, eslesme=True):
         m.komut(ADD_ADV, i, struct.pack('<BIHHBB', 1, YAYIN_BAGLANABILIR | YAYIN_SINIRLI, 0, SURE,
                                         len(YAYIN_VERISI), len(TARAMA_YANITI)) + YAYIN_VERISI + TARAMA_YANITI)
     except MgmtHatasi as e:
-        yaz(f'HATA: eşleşme yayını açılamadı: {e}')
+        yaz('HATA: ' + t('eşleşme yayını açılamadı', 'could not start pairing advertisement') + f': {e}')
         return 1
     yaz(f'YAYIN: {SURE}')
     return 0
@@ -771,14 +797,16 @@ def h_geri():
             usb_guc(i, USB_GUC_YEDEK.read_text().strip() or 'auto')
             USB_GUC_YEDEK.unlink()
     except OSError as e:
-        yaz(f'UYARI: USB güç tasarrufu geri alınamadı: {e}')
+        yaz('UYARI: ' + t('USB güç tasarrufu geri alınamadı', 'could not restore USB power saving') + f': {e}')
     try:
         m.komut(REMOVE_ADV, i, b'\x01')
     except MgmtHatasi:
         pass
     # Klasik Bluetooth kapatılınca çekirdek SSP'yi (güvenli eşleşme) de kapatıyor, açınca geri açmıyor: elle açılır.
-    for ad, op, veri in (('güç kapat', SET_POWERED, b'\x00'), ('klasik Bluetooth aç', SET_BREDR, b'\x01'),
-                         ('güvenli eşleşme (SSP) aç', SET_SSP, b'\x01'), ('güç aç', SET_POWERED, b'\x01')):
+    for ad, op, veri in ((t('güç kapat', 'power off'), SET_POWERED, b'\x00'),
+                         (t('klasik Bluetooth aç', 'classic Bluetooth on'), SET_BREDR, b'\x01'),
+                         (t('güvenli eşleşme (SSP) aç', 'secure simple pairing on'), SET_SSP, b'\x01'),
+                         (t('güç aç', 'power on'), SET_POWERED, b'\x01')):
         try:
             m.komut(op, i, veri)
         except MgmtHatasi as e:
@@ -790,7 +818,7 @@ def h_geri():
 def h_bilgi():
     m = Mgmt()
     i = m.cip()
-    yaz(f'ÇİP: hci{i}')
+    yaz(t('ÇİP', 'ADAPTER') + f': hci{i}')
     yaz('AYAR: ' + ayar_yazisi(m.ayarlar(i)))
     return 0
 
@@ -806,7 +834,7 @@ def hazirla_main(argv):
     except (MgmtHatasi, OSError) as e:
         yaz(f'HATA: {e}')
         return 1
-    yaz('kullanım: bt-kumanda.py hazirla baglan <dosya> [eslesme] | geri | bilgi')
+    yaz(t('kullanım', 'usage') + ': bt-kumanda.py hazirla baglan <file> [eslesme] | geri | bilgi')
     return 2
 
 # =====================================================================================================================
@@ -883,9 +911,11 @@ class Pencere:
         kok = os.environ.get('XDG_RUNTIME_DIR') or '/tmp'
         self.hazir_dosya = Path(kok) / 'bt_kumanda.hazir'
         self.kur()
-        self.durum('Kapalı', GRI, "Bağlan'a bas. Eşleşmiş Stick kendisi bağlanır; ilk seferde Stick'te kumanda "
-                                  'eşleştirme ekranı ya da Ayarlar → Uzaktan kumandalar ve aksesuarlar → Aksesuar '
-                                  'ekle → Xiaomi RC.')
+        self.durum(t('Kapalı', 'Off'), GRI, t(
+            "Bağlan'a bas. Eşleşmiş cihaz kendisi bağlanır; ilk seferde cihazda kumanda eşleştirme ekranı ya da "
+            'Ayarlar → Uzaktan kumandalar ve aksesuarlar → Aksesuar ekle → Xiaomi RC.',
+            'Click Connect. A paired box reconnects by itself; the first time, put the box on its remote pairing '
+            'screen or Settings → Remotes & Accessories → Add accessory → Xiaomi RC.'))
 
     # ---------- arayüz ----------
     def kur(self):
@@ -894,7 +924,7 @@ class Pencere:
         saglayici.load_from_data(PENCERE_STILI)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), saglayici,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.w = Gtk.Window(title='BT Kumanda — Mi TV Stick')
+        self.w = Gtk.Window(title=t('BT Kumanda — Mi Box / Mi TV Stick', 'Mi Box / Mi TV Stick Remote'))
         self.w.set_default_size(380, 620)
         self.w.set_icon_name('input-gaming')
         self.w.get_style_context().add_class('btk')
@@ -920,8 +950,8 @@ class Pencere:
         dikey.pack_start(kutu, False, False, 0)
 
         satir = Gtk.Box(spacing=8, homogeneous=True)
-        self.b_baglan = self.dugme('Bağlan', self.baglan, 'ana')
-        self.b_durdur = self.dugme('Durdur', lambda: self.durdur())
+        self.b_baglan = self.dugme(t('Bağlan', 'Connect'), self.baglan, 'ana')
+        self.b_durdur = self.dugme(t('Durdur', 'Stop'), lambda: self.durdur())
         self.b_durdur.set_sensitive(False)
         satir.pack_start(self.b_baglan, True, True, 0)
         satir.pack_start(self.b_durdur, True, True, 0)
@@ -938,45 +968,49 @@ class Pencere:
         pad.attach(ok, 1, 1, 1, 1)
         dikey.pack_start(pad, False, False, 0)
 
-        for sira in ([('↩ Geri', 'back'), ('⌂ Ana ekran', 'home'), ('⏻ Güç', 'power')],
-                     [('🔉 Ses −', 'vol-'), ('🔇 Sessiz', 'mute'), ('🔊 Ses +', 'vol+')],
-                     [('⏯ Oynat', 'play'), ('☰ Menü', 'menu')]):
+        for sira in ([(t('↩ Geri', '↩ Back'), 'back'), (t('⌂ Ana ekran', '⌂ Home'), 'home'), (t('⏻ Güç', '⏻ Power'), 'power')],
+                     [(t('🔉 Ses −', '🔉 Vol −'), 'vol-'), (t('🔇 Sessiz', '🔇 Mute'), 'mute'), (t('🔊 Ses +', '🔊 Vol +'), 'vol+')],
+                     [(t('⏯ Oynat', '⏯ Play'), 'play'), (t('☰ Menü', '☰ Menu'), 'menu')]):
             h = Gtk.Box(spacing=8, homogeneous=True)
             for yazi, cmd in sira:
                 h.pack_start(self.dugme(yazi, lambda c=cmd: self.komut(c), 'guc' if cmd == 'power' else None),
                              True, True, 0)
             dikey.pack_start(h, False, False, 0)
 
-        ipucu = Gtk.Label(label='Klavye: oklar · Enter = OK · Backspace/Esc = Geri · H = Ana ekran · +/− = Ses · '
-                                'M = Sessiz · Boşluk = Oynat', xalign=0, wrap=True, max_width_chars=40)
+        ipucu = Gtk.Label(label=t('Klavye: oklar · Enter = OK · Backspace/Esc = Geri · H = Ana ekran · +/− = Ses · '
+                                  'M = Sessiz · Boşluk = Oynat',
+                                  'Keyboard: arrows · Enter = OK · Backspace/Esc = Back · H = Home · +/− = Volume · '
+                                  'M = Mute · Space = Play'), xalign=0, wrap=True, max_width_chars=40)
         ipucu.get_style_context().add_class('ipucu')
         dikey.pack_start(ipucu, False, False, 0)
 
-        acilir = Gtk.Expander(label='Ayarlar ve kayıt')
+        acilir = Gtk.Expander(label=t('Ayarlar ve kayıt', 'Settings and log'))
         dikey.pack_start(acilir, True, True, 0)
         al = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         al.set_margin_top(8)
         acilir.add(al)
         form = Gtk.Grid(row_spacing=6, column_spacing=8)
-        self.e_stick = Gtk.Entry(text=self.ayar.get('stick', ''), placeholder_text='boş: ilk eşleşen cihaz',
+        self.e_stick = Gtk.Entry(text=self.ayar.get('stick', ''), placeholder_text=t('boş: ilk eşleşen cihaz', 'empty: first device that pairs'),
                                  hexpand=True)
-        self.e_profil = Gtk.Entry(text=self.ayar.get('profil', ''), placeholder_text='boş: gömülü profil',
+        self.e_profil = Gtk.Entry(text=self.ayar.get('profil', ''), placeholder_text=t('boş: gömülü profil', 'empty: built-in profile'),
                                   hexpand=True)
         sec = Gtk.Button(label='…')
         sec.connect('clicked', lambda *_: self.profil_sec())
-        form.attach(Gtk.Label(label='Stick adresi', xalign=0), 0, 0, 1, 1)
+        form.attach(Gtk.Label(label=t('Cihaz adresi', 'Box address'), xalign=0), 0, 0, 1, 1)
         form.attach(self.e_stick, 1, 0, 2, 1)
-        form.attach(Gtk.Label(label='Kumanda profili', xalign=0), 0, 1, 1, 1)
+        form.attach(Gtk.Label(label=t('Kumanda profili', 'Remote profile'), xalign=0), 0, 1, 1, 1)
         form.attach(self.e_profil, 1, 1, 1, 1)
         form.attach(sec, 2, 1, 1, 1)
         al.pack_start(form, False, False, 0)
         for yazi, isle, ipucu_yazisi in (
-                ("Bluetooth'u normale döndür", self.normale_don,
-                 "Klasik Bluetooth'u (kulaklık, hoparlör) yeniden açar; Stick kumandası durur"),
-                ('Başka cihaz eşleştir', self.baska_cihaz,
-                 "Kayıtlı Stick adresini unutur; Bağlan'dan sonra ilk eşleşen cihaz kabul edilir"),
-                ('Uygulama menüsüne ekle', self.menuye_ekle,
-                 'Bir dahaki sefere terminal gerekmeden menüden açılır')):
+                (t("Bluetooth'u normale döndür", 'Restore normal Bluetooth'), self.normale_don,
+                 t("Klasik Bluetooth'u (kulaklık, hoparlör) yeniden açar; kumanda durur",
+                   'Turns classic Bluetooth (headphones, speakers) back on; stops the remote')),
+                (t('Başka cihaz eşleştir', 'Pair another device'), self.baska_cihaz,
+                 t("Kayıtlı cihazı unutur; Bağlan'dan sonra ilk eşleşen cihaz kabul edilir",
+                   'Forgets the saved box; the first device that pairs after Connect is accepted')),
+                (t('Uygulama menüsüne ekle', 'Add to application menu'), self.menuye_ekle,
+                 t('Bir dahaki sefere terminal gerekmeden menüden açılır', 'Next time open it from the menu'))):
             b = Gtk.Button(label=yazi, tooltip_text=ipucu_yazisi)
             b.connect('clicked', lambda _b, f=isle: f())
             al.pack_start(b, False, False, 0)
@@ -997,9 +1031,9 @@ class Pencere:
 
     def profil_sec(self):
         Gtk = self.Gtk
-        d = Gtk.FileChooserDialog(title='Kumanda profili (xiaomi-rc-profile.json)', parent=self.w,
+        d = Gtk.FileChooserDialog(title=t('Kumanda profili', 'Remote profile') + ' (xiaomi-rc-profile.json)', parent=self.w,
                                   action=Gtk.FileChooserAction.OPEN)
-        d.add_buttons('Vazgeç', Gtk.ResponseType.CANCEL, 'Seç', Gtk.ResponseType.OK)
+        d.add_buttons(t('Vazgeç', 'Cancel'), Gtk.ResponseType.CANCEL, t('Seç', 'Select'), Gtk.ResponseType.OK)
         if d.run() == Gtk.ResponseType.OK:
             self.e_profil.set_text(d.get_filename() or '')
         d.destroy()
@@ -1024,7 +1058,7 @@ class Pencere:
         Gtk = self.Gtk
         d = Gtk.MessageDialog(transient_for=self.w, modal=True, message_type=Gtk.MessageType.QUESTION,
                               buttons=Gtk.ButtonsType.YES_NO, text=metin)
-        d.set_title('BT Kumanda')
+        d.set_title(t('BT Kumanda', 'Mi Box Remote'))
         cevap = d.run() == Gtk.ResponseType.YES
         d.destroy()
         return cevap
@@ -1033,7 +1067,7 @@ class Pencere:
         Gtk = self.Gtk
         d = Gtk.MessageDialog(transient_for=self.w, modal=True, message_type=Gtk.MessageType.WARNING,
                               buttons=Gtk.ButtonsType.OK, text=metin)
-        d.set_title('BT Kumanda')
+        d.set_title(t('BT Kumanda', 'Mi Box Remote'))
         d.run()
         d.destroy()
 
@@ -1095,9 +1129,10 @@ class Pencere:
         profil_yazi = self.e_profil.get_text().strip()
         profil = Path(os.path.expanduser(profil_yazi)) if profil_yazi else None
         if stick and not MAC.fullmatch(stick):
-            return self.hata('Stick adresi geçersiz (örnek: B8:C6:AA:71:86:F1).')
+            return self.hata(t('Cihaz adresi geçersiz (örnek: B8:C6:AA:71:86:F1).', 'Invalid box address (example: B8:C6:AA:71:86:F1).'))
         if profil is not None and not profil.is_file():
-            return self.hata(f'Kumanda profili bulunamadı:\n{profil}\n\nBoş bırakılırsa gömülü profil kullanılır.')
+            return self.hata(t('Kumanda profili bulunamadı', 'Remote profile not found') + f':\n{profil}\n\n'
+                             + t('Boş bırakılırsa gömülü profil kullanılır.', 'Leave it empty to use the built-in profile.'))
         if self.acik(self.yardimci):
             return
         benim = self.sunucu.pid if self.calisiyor() else -1
@@ -1105,7 +1140,8 @@ class Pencere:
             ['pgrep', '-f', r'bt-kumanda\.py sunucu|bt_sunucu\.py|xiaomi_rc\.py --target'],
             capture_output=True, text=True).stdout.split() if int(p) != benim]
         if baska:
-            if not self.soru('Başka bir kumanda programı açık (ör. terminalden). İkisi çakışır. Onu kapatayım mı?'):
+            if not self.soru(t('Başka bir kumanda programı açık (ör. terminalden). İkisi çakışır. Onu kapatayım mı?',
+                              'Another remote program is running (e.g. from a terminal). They conflict. Close it?')):
                 return
             subprocess.run(['kill', '-INT', *map(str, baska)])
             time.sleep(2)
@@ -1119,8 +1155,9 @@ class Pencere:
         self.hazir_dosya.unlink(missing_ok=True)
         if self.calisiyor():
             self.hazir_dosya.touch()  # sunucu zaten açık; yalnızca eşleşme yayını aç
-        self.durum('Hazırlanıyor…', SARI, 'Yönetici şifresi sorulursa gir (Bluetooth ayarı ve eşleşme yayını için).')
-        self.yardimci = self.surec(['pkexec', sys.executable, BU_DOSYA, 'hazirla', 'baglan', str(self.hazir_dosya)]
+        self.durum(t('Hazırlanıyor…', 'Preparing…'), SARI, t('Yönetici şifresi sorulursa gir (Bluetooth ayarı ve eşleşme yayını için).',
+                                                              'Enter your password if asked (to configure Bluetooth).'))
+        self.yardimci = self.surec(['pkexec', sys.executable, BU_DOSYA, '--dil', DIL, 'hazirla', 'baglan', str(self.hazir_dosya)]
                                    + (['eslesme'] if self.eslesme else []), self.yardimci_satir, self.yardimci_bitti)
 
     def yardimci_satir(self, satir):
@@ -1137,22 +1174,29 @@ class Pencere:
                 self.hazir_dosya.unlink(missing_ok=True)
                 self.sunucu_baslat()
             if not self.eslesme and not self.bagli:
-                self.durum('Stick bekleniyor', SARI, 'Eşleşmiş Stick açılınca birkaç saniye içinde kendisi bağlanır. '
-                           "Uzun sürerse Bağlan'a yeniden bas (eşleşme yayını da açılır).")
+                self.durum(t('Cihaz bekleniyor', 'Waiting for the box'), SARI, t(
+                    "Eşleşmiş cihaz açılınca birkaç saniye içinde kendisi bağlanır. Uzun sürerse Bağlan'a yeniden "
+                    'bas (eşleşme yayını da açılır).',
+                    'A paired box reconnects within a few seconds when it is on. If it takes long, click Connect '
+                    'again (this also opens pairing).'))
         elif satir.startswith('YAYIN:') and not self.bagli:
-            self.durum('Stick bekleniyor', SARI, "Eşleşmiş Stick birkaç saniye içinde bağlanır. İlk eşleşme için "
-                       "Stick'te kumanda eşleştirme ekranı ya da Aksesuar ekle → Xiaomi RC (3 dk açık).")
+            self.durum(t('Cihaz bekleniyor', 'Waiting for the box'), SARI, t(
+                "Eşleşmiş cihaz birkaç saniye içinde bağlanır. İlk eşleşme için cihazda kumanda eşleştirme ekranı ya "
+                'da Aksesuar ekle → Xiaomi RC (3 dk açık).',
+                'A paired box connects within a few seconds. To pair: the remote pairing screen on the box, or '
+                'Add accessory → Xiaomi RC (open for 3 min).'))
 
     def yardimci_bitti(self, kod):
         if kod in (126, 127):
             if not self.calisiyor():
-                self.durum('İptal edildi', GRI, 'Yönetici şifresi girilmedi.')
+                self.durum(t('İptal edildi', 'Cancelled'), GRI, t('Yönetici şifresi girilmedi.', 'The password was not entered.'))
         elif kod:
             if self.bagli:  # Stick zaten bağlı: yalnızca yeni eşleşme yayını açılamadı
-                self.durum('Bağlı — tuşlar gidiyor', YESIL, 'Uyarı: eşleşme yayını açılamadı (yeni Stick eşleştirmek '
-                           'için gerekir). Ayrıntı "Ayarlar ve kayıt"ta.')
+                self.durum(t('Bağlı — tuşlar gidiyor', 'Connected — keys work'), YESIL, t(
+                    'Uyarı: eşleşme yayını açılamadı (yeni cihaz eşleştirmek için gerekir). Ayrıntı "Ayarlar ve kayıt"ta.',
+                    'Warning: pairing advertisement failed (needed to pair a new box). See "Settings and log".'))
             else:
-                self.durum('Hata', KIRMIZI, 'Ayrıntı için "Ayarlar ve kayıt"a bak.')
+                self.durum(t('Hata', 'Error'), KIRMIZI, t('Ayrıntı için "Ayarlar ve kayıt"a bak.', 'See "Settings and log" for details.'))
 
     def sunucu_baslat(self):
         self.sunucu = self.surec([sys.executable, '-u', BU_DOSYA, 'sunucu', '--hedef', self.ayar.get('stick', ''),
@@ -1172,11 +1216,11 @@ class Pencere:
                                    text=True).stdout if stick else ''
             if re.search(r'^\s*Connected: yes', bilgi, re.M):
                 subprocess.run(['bluetoothctl', 'disconnect', stick], capture_output=True, timeout=10)
-                self.yaz('Eski bağlantı koparıldı; Stick yeniden bağlanacak.')
+                self.yaz(t('Eski bağlantı koparıldı; cihaz yeniden bağlanacak.', 'Old link dropped; the box will reconnect.'))
             self.hazir_dosya.touch()
         elif satir.startswith('BAGLANIYOR'):
             if not self.bagli and self.yarim < 2:
-                self.durum('Bağlanıyor…', SARI, 'Stick bağlandı, şifreli bağlantı kuruluyor.')
+                self.durum(t('Bağlanıyor…', 'Connecting…'), SARI, t('Cihaz bağlandı, şifreli bağlantı kuruluyor.', 'The box connected, setting up encryption.'))
         elif satir.startswith('BAGLANDI'):
             self.yarim = 0
             self.baglanti_durumu(True)
@@ -1187,14 +1231,19 @@ class Pencere:
                 self.yarim += 1
             self.baglanti_durumu(False)
             if self.yarim >= 2:
-                self.durum('Stick yeniden eşleşmek istiyor', SARI, "Bağlan'a bas (eşleşme yayını açılır). Stick'te "
-                           'açık bir ayar ekranı varsa Geri ile çık. Olmazsa Ayarlar → Uzaktan kumandalar ve '
-                           'aksesuarlar → Xiaomi RC → Unut, sonra Aksesuar ekle → Xiaomi RC. (Kurulum ekranındaysa '
-                           'kumanda eşleştirme ekranında bekle.)')
+                self.durum(t('Cihaz yeniden eşleşmek istiyor', 'The box wants to pair again'), SARI, t(
+                    "Bağlan'a bas (eşleşme yayını açılır). Cihazda açık bir ayar ekranı varsa Geri ile çık. Olmazsa "
+                    'Ayarlar → Uzaktan kumandalar ve aksesuarlar → Xiaomi RC → Unut, sonra Aksesuar ekle → Xiaomi '
+                    'RC. (Kurulum ekranındaysa kumanda eşleştirme ekranında bekle.)',
+                    'Click Connect (opens pairing). If a settings screen is open on the box, press Back there. '
+                    'Otherwise Settings → Remotes & Accessories → Xiaomi RC → Unpair, then Add accessory → Xiaomi '
+                    'RC. (In the setup wizard just wait on the remote pairing screen.)'))
         elif satir.startswith('ESLESME_MODU'):
-            self.durum('Eşleşme modu', SARI, "Kayıtlı cihaz yok. Stick'te kurulum ekranındaki kumanda eşleştirme ya "
-                       'da Ayarlar → Uzaktan kumandalar ve aksesuarlar → Aksesuar ekle → Xiaomi RC. İlk eşleşen '
-                       'cihaz kaydedilir.')
+            self.durum(t('Eşleşme modu', 'Pairing mode'), SARI, t(
+                'Kayıtlı cihaz yok. Cihazda kurulum ekranındaki kumanda eşleştirme ya da Ayarlar → Uzaktan '
+                'kumandalar ve aksesuarlar → Aksesuar ekle → Xiaomi RC. İlk eşleşen cihaz kaydedilir.',
+                'No saved box. Use the remote pairing screen of the setup wizard, or Settings → Remotes & '
+                'Accessories → Add accessory → Xiaomi RC. The first device that pairs is saved.'))
         elif satir.startswith('YENI_HEDEF'):
             adres = satir.split()[1]
             self.ayar['stick'] = adres
@@ -1202,39 +1251,42 @@ class Pencere:
             self.e_stick.set_text(adres)
             ad = re.search(r'^\s*Alias: (.+)$', subprocess.run(['bluetoothctl', 'info', adres], capture_output=True,
                                                                  text=True).stdout, re.M)
-            self.yaz(f'Yeni cihaz kaydedildi: {adres}' + (f' ({ad.group(1)})' if ad else ''))
+            self.yaz(t('Yeni cihaz kaydedildi', 'New box saved') + f': {adres}' + (f' ({ad.group(1)})' if ad else ''))
         elif satir.startswith('BLUEZ_YENIDEN'):
             self.yenile_bekliyor = True
-        elif satir.startswith('ESLESME onaylandı'):
-            self.durum('Eşleşiyor…', SARI, 'Stick kumandayı tanıyor.')
+        elif satir.startswith('ESLESME_OK'):
+            self.durum(t('Eşleşiyor…', 'Pairing…'), SARI, t('Cihaz kumandayı tanıyor.', 'The box is setting up the remote.'))
         elif satir.startswith('HATA') and not self.bagli:
-            self.durum('Hata', KIRMIZI, satir[5:])
+            self.durum(t('Hata', 'Error'), KIRMIZI, satir[5:])
 
     def baglanti_durumu(self, bagli):
         if bagli and self.bagli:
             return
         self.bagli = bagli
         if bagli:
-            self.durum('Bağlı — tuşlar gidiyor', YESIL, 'Pencere açıkken klavyedeki oklar da çalışır.')
+            self.durum(t('Bağlı — tuşlar gidiyor', 'Connected — keys work'), YESIL,
+                       t('Pencere açıkken klavyedeki oklar da çalışır.', 'While this window is focused, your keyboard works too.'))
         else:
-            self.durum('Stick bağlı değil', SARI, 'Stick kapalı ya da uykuda olabilir; açılınca kendisi bağlanır. '
-                       "Uzun sürerse Bağlan'a yeniden bas.")
+            self.durum(t('Cihaz bağlı değil', 'Box not connected'), SARI, t(
+                "Cihaz kapalı ya da uykuda olabilir; açılınca kendisi bağlanır. Uzun sürerse Bağlan'a yeniden bas.",
+                'The box may be off or asleep; it reconnects when it wakes up. If it takes long, click Connect again.'))
 
     def sunucu_bitti(self, _kod):
         self.bagli = False
         self.b_durdur.set_sensitive(False)
-        self.yaz('Sunucu kapandı.')
+        self.yaz(t('Sunucu kapandı.', 'Server stopped.'))
         if self.yenile_bekliyor:
             # Uykudan uyanma: bluetoothd yeniden başladı; Durdur → Bağlan'ı kendimiz yapıyoruz (şifre bir kez sorulur).
             self.yenile_bekliyor = False
-            self.durum('Bluetooth yeniden başladı', SARI, 'Toparlanıyor… Yönetici şifresi sorulursa gir.')
+            self.durum(t('Bluetooth yeniden başladı', 'Bluetooth restarted'), SARI,
+                       t('Toparlanıyor… Yönetici şifresi sorulursa gir.', 'Reconnecting… Enter your password if asked.'))
             GLib.timeout_add(3000, lambda: (self.baglan(), False)[1])
             return
-        self.durum('Kapalı', GRI, "Bağlan'a basınca yeniden başlar.")
+        self.durum(t('Kapalı', 'Off'), GRI, t("Bağlan'a basınca yeniden başlar.", 'Click Connect to start again.'))
 
     def komut(self, cmd):
         if not self.calisiyor():
-            self.durum('Kapalı', GRI, "Önce Bağlan'a bas.")
+            self.durum(t('Kapalı', 'Off'), GRI, t("Önce Bağlan'a bas.", 'Click Connect first.'))
             return
         try:
             self.sunucu.stdin.write(cmd + '\n')
@@ -1256,8 +1308,10 @@ class Pencere:
                     self.sunucu.kill()
 
     def baska_cihaz(self):
-        if not self.soru("Kayıtlı cihaz unutulsun mu?\nSonra Bağlan'a bas; 3 dakika içinde ilk eşleşen cihaz yeni "
-                         'Stick olarak kaydedilir.'):
+        if not self.soru(t("Kayıtlı cihaz unutulsun mu?\nSonra Bağlan'a bas; 3 dakika içinde ilk eşleşen cihaz yeni "
+                           'cihaz olarak kaydedilir.',
+                           'Forget the saved box?\nThen click Connect; the first device that pairs within 3 minutes '
+                           'is saved as the new box.')):
             return
         self.durdur()
         eski = self.ayar.get('stick', '')
@@ -1266,31 +1320,35 @@ class Pencere:
         self.ayar['stick'] = ''
         ayar_yaz(self.ayar)
         self.e_stick.set_text('')
-        self.yaz('Kayıtlı cihaz unutuldu; eşleşme modu.')
-        self.durum('Eşleşme modu', SARI, "Bağlan'a bas, sonra Stick'te kumanda eşleştirmeyi başlat.")
+        self.yaz(t('Kayıtlı cihaz unutuldu; eşleşme modu.', 'Saved box forgotten; pairing mode.'))
+        self.durum(t('Eşleşme modu', 'Pairing mode'), SARI, t("Bağlan'a bas, sonra cihazda kumanda eşleştirmeyi başlat.",
+                                                               'Click Connect, then start remote pairing on the box.'))
 
     def normale_don(self):
         # Önce sunucu kapanır (kendi D-Bus yayını da onunla kalkar), sonra yardımcı eşleşme yayınını kaldırıp çipi
         # kapatıp açar. Ters sıra kötüydü: çip açılınca bluetoothd sunucunun yayınını yeniden açtı, Stick bağlandı,
         # sonra sunucu kapandı → Stick sunucusuz kaldı ve eşleştirme animasyonuna düştü.
         self.durdur()
-        sonuc = subprocess.run(['pkexec', sys.executable, BU_DOSYA, 'hazirla', 'geri'], capture_output=True,
+        sonuc = subprocess.run(['pkexec', sys.executable, BU_DOSYA, '--dil', DIL, 'hazirla', 'geri'], capture_output=True,
                                text=True)
         self.yaz('[ayar] ' + (sonuc.stdout or sonuc.stderr).strip())
         if sonuc.returncode == 0:
             self.mod_degisti = False
-            self.durum('Bluetooth normal', GRI, "Kulaklık vb. yeniden çalışır. Stick için tekrar Bağlan.")
+            self.durum(t('Bluetooth normal', 'Bluetooth normal'), GRI, t('Kulaklık vb. yeniden çalışır. Kumanda için tekrar Bağlan.',
+                                                                     'Headphones etc. work again. Click Connect to use the remote.'))
 
     def menuye_ekle(self):
         try:
             menu_dosyasi_yaz()
-            self.yaz(f'Uygulama menüsüne eklendi: {MASAUSTU_DOSYASI}')
+            self.yaz(t('Uygulama menüsüne eklendi', 'Added to the application menu') + f': {MASAUSTU_DOSYASI}')
         except OSError as e:
-            self.hata(f'Menüye eklenemedi: {e}')
+            self.hata(t('Menüye eklenemedi', 'Could not add to the menu') + f': {e}')
 
     def kapaniyor(self, *_):
-        if self.mod_degisti and self.soru("Bluetooth yalnızca BLE'de kaldı (kulaklık, hoparlör çalışmaz).\n"
-                                          'Normale döndüreyim mi?'):
+        if self.mod_degisti and self.soru(t("Bluetooth yalnızca BLE'de kaldı (kulaklık, hoparlör çalışmaz).\n"
+                                            'Normale döndüreyim mi?',
+                                            'Bluetooth is still LE-only (headphones and speakers do not work).\n'
+                                            'Restore normal Bluetooth?')):
             self.normale_don()
         self.durdur()
         self.hazir_dosya.unlink(missing_ok=True)
@@ -1304,8 +1362,10 @@ class Pencere:
 def menu_dosyasi_yaz():
     MASAUSTU_DOSYASI.parent.mkdir(parents=True, exist_ok=True)
     MASAUSTU_DOSYASI.write_text(
-        '[Desktop Entry]\nType=Application\nName=BT Kumanda\nComment=Mi TV Stick için Bluetooth kumanda\n'
-        f'Exec={sys.executable} "{BU_DOSYA}"\nIcon=input-gaming\nTerminal=false\nCategories=Utility;\n')
+        '[Desktop Entry]\nType=Application\n'
+        + t('Name=BT Kumanda\nComment=Mi Box / Mi TV Stick için Bluetooth kumanda\n',
+            'Name=Mi Box Remote\nComment=Bluetooth remote for Xiaomi Mi Box / Mi TV Stick\n')
+        + f'Exec={sys.executable} "{BU_DOSYA}"\nIcon=input-gaming\nTerminal=false\nCategories=Utility;\n')
 
 
 def dagitim():
@@ -1364,12 +1424,14 @@ def pencere_main():
     eksik = eksikler(pencere=True)
     if eksik:
         komut = kurulum_komutu(eksik)
-        print('BT Kumanda için eksik paket var: ' + ', '.join(eksik))
-        print('Kurmak için:  ' + komut if komut else
-              'Dağıtımının paket yöneticisiyle python-dbus, python-gobject ve GTK 3 kur.')
+        print(t('Eksik paket var: ', 'Missing packages: ') + ', '.join(eksik))
+        print(t('Kurmak için:  ', 'To install:  ') + komut if komut else
+              t('Dağıtımının paket yöneticisiyle python-dbus, python-gobject ve GTK 3 kur.',
+                'Install python-dbus, python-gobject and GTK 3 with your package manager.'))
         return 1
     if os.geteuid() == 0:
-        print('BT Kumanda penceresini root olarak değil, kendi kullanıcınla çalıştır (şifre gerektiğinde sorulur).')
+        print(t('Pencereyi root olarak değil, kendi kullanıcınla çalıştır (şifre gerektiğinde sorulur).',
+                'Run the window as your normal user, not root (the password is asked when needed).'))
         return 1
     from gi.repository import Gtk
     Pencere()
@@ -1378,11 +1440,15 @@ def pencere_main():
 
 
 def main():
+    global DIL
     arg = sys.argv[1:]
+    if arg[:1] == ['--dil'] and len(arg) > 1:   # pkexec ortamı siler: dil parametreyle gelir
+        DIL = 'tr' if arg[1] == 'tr' else 'en'
+        arg = arg[2:]
     if arg[:1] == ['sunucu']:
         eksik = eksikler(pencere=False)
         if eksik:
-            print('HATA eksik paket: ' + ', '.join(eksik), flush=True)
+            print('HATA ' + t('eksik paket: ', 'missing packages: ') + ', '.join(eksik), flush=True)
             return 1
         return sunucu_main(arg[1:])
     if arg[:1] == ['hazirla']:
